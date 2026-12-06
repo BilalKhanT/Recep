@@ -1,0 +1,59 @@
+# Local Postgres 16 with pgvector + btree_gist for dev and integration tests.
+# Matches DATABASE_URL in .env.example.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: recep-db
+    environment:
+      POSTGRES_USER: recep
+      POSTGRES_PASSWORD: recep
+      POSTGRES_DB: recep
+    ports:
+      - "5432:5432"
+    volumes:
+      - recep_pgdata:/var/lib/postgresql/data
+      # Runs once on an empty data dir: enables the extensions we rely on.
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recep -d recep"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # App services (agent worker + API) for deploy/CI parity. They live behind the
+  # "app" profile so plain `docker compose up -d` stays DB-only — local dev runs
+  # the agent on the host for microphone access. Start with:
+  #   docker compose --profile app up -d --build
+  api:
+    profiles: ["app"]
+    build:
+      context: .
+    image: recep-app:latest
+    env_file: .env
+    environment:
+      # Reach the db service by name inside the compose network.
+      DATABASE_URL: postgresql+asyncpg://recep:recep@db:5432/recep
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    command:
+      ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+  agent:
+    profiles: ["app"]
+    build:
+      context: .
+    image: recep-app:latest
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://recep:recep@db:5432/recep
+    depends_on:
+      db:
+        condition: service_healthy
+    # Connects to LiveKit Cloud and waits for dispatched calls (no local audio).
+    command: ["python", "-m", "src.agent.main", "start"]
+
+volumes:
+  recep_pgdata:

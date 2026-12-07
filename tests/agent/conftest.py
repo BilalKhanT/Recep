@@ -7,14 +7,15 @@ services, so they test conversation behaviour, not the database
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from src.agent.deps import AgentDeps
 from src.agent.prompts import context_from_business, render_system_prompt
 from src.agent.state import Userdata
 from src.config import get_settings
-from src.domain import BusinessConfig, CallRecord
+from src.domain import Appointment, AppointmentStatus, BusinessConfig, Caller, CallRecord, Slot
+from src.services.booking import BookingProposal, VerificationResult
 
 from tests.factories import make_business
 
@@ -30,6 +31,90 @@ class _FakeMessageService:
 class _FakeCallService:
     async def persist(self, _record: CallRecord) -> None:
         return None
+
+
+class _FakeAvailability:
+    async def find_slots(
+        self, business: object, service: str, day: object, *, now: object
+    ) -> list[Slot]:
+        base = datetime(2026, 12, 9, 19, 0, tzinfo=UTC)  # 2 PM New York
+        return [
+            Slot(base, base + timedelta(minutes=30), 1, "Maria"),
+            Slot(base + timedelta(hours=2), base + timedelta(hours=2, minutes=30), 1, "Maria"),
+        ]
+
+
+class _FakeBooking:
+    """Records whether a write was actually committed."""
+
+    def __init__(self) -> None:
+        self.confirmed: list[int] = []
+        self.cancelled: list[int] = []
+
+    async def ensure_caller(self, business: object, phone: str, name: str | None) -> Caller:
+        return Caller(id=1, phone_e164=phone, name=name)
+
+    async def propose(
+        self, *, local_start: datetime, service_name: str, **_: object
+    ) -> BookingProposal:
+        return BookingProposal(
+            appointment_id=1,
+            public_code="ACD349",
+            read_back=f"a {service_name} with Maria on Tuesday the 9th at 2 in the afternoon",
+            start=local_start,
+            service_name=service_name,
+            staff_name="Maria",
+        )
+
+    async def confirm(self, appointment_id: int) -> Appointment:
+        self.confirmed.append(appointment_id)
+        now = datetime.now(UTC)
+        return Appointment(
+            id=appointment_id,
+            public_code="ACD349",
+            start=now,
+            end=now + timedelta(minutes=30),
+            status=AppointmentStatus.CONFIRMED,
+            service_name="Cleaning",
+            staff_name="Maria",
+            caller_id=1,
+        )
+
+    async def confirm_cancellation(self, appointment_id: int) -> Appointment:
+        self.cancelled.append(appointment_id)
+        now = datetime.now(UTC)
+        return Appointment(
+            id=appointment_id,
+            public_code="ACD349",
+            start=now,
+            end=now + timedelta(minutes=30),
+            status=AppointmentStatus.CANCELLED,
+            service_name="Cleaning",
+            staff_name="Maria",
+            caller_id=1,
+        )
+
+    async def appointments_for(self, caller_id: int) -> list[Appointment]:
+        return []
+
+
+class _FakeVerification:
+    """Always fails verification (used to prove the unverified-cancel gate)."""
+
+    async def verify(self, **_: object) -> VerificationResult:
+        return VerificationResult(verified=False, caller=None, appointments=())
+
+
+def _fake_deps(booking: _FakeBooking | None = None) -> AgentDeps:
+    return AgentDeps(
+        db=None,  # type: ignore[arg-type]  # behaviour tests never touch the DB
+        business=None,  # type: ignore[arg-type]
+        calls=_FakeCallService(),  # type: ignore[arg-type]
+        messages=_FakeMessageService(),  # type: ignore[arg-type]
+        availability=_FakeAvailability(),  # type: ignore[arg-type]
+        booking=booking or _FakeBooking(),  # type: ignore[arg-type]
+        verification=_FakeVerification(),  # type: ignore[arg-type]
+    )
 
 
 def _has_llm_key() -> bool:
@@ -62,18 +147,17 @@ def business() -> BusinessConfig:
 
 
 @pytest.fixture
-def userdata(business: BusinessConfig) -> Userdata:
-    deps = AgentDeps(
-        db=None,  # type: ignore[arg-type]  # behaviour tests never touch the DB
-        business=None,  # type: ignore[arg-type]
-        calls=_FakeCallService(),  # type: ignore[arg-type]
-        messages=_FakeMessageService(),  # type: ignore[arg-type]
-    )
+def fake_booking() -> _FakeBooking:
+    return _FakeBooking()
+
+
+@pytest.fixture
+def userdata(business: BusinessConfig, fake_booking: _FakeBooking) -> Userdata:
     return Userdata(
         call_id="test-call",
         business=business,
         started_at=datetime.now(UTC),
-        deps=deps,
+        deps=_fake_deps(fake_booking),
         channel="web",
     )
 

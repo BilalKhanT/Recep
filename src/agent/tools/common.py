@@ -1,12 +1,12 @@
-"""Skeleton tool set: take a message, transfer, end the call.
+"""General tools: take a message, transfer, end the call.
 
 Tools are thin: validate, call one service method, return a short spoken result
-(tools-and-services.md). Booking tools arrive in Phase 2.
+(tools-and-services.md). Booking tools live in booking.py.
 """
 
 from __future__ import annotations
 
-from livekit.agents import RunContext, function_tool, get_job_context, llm
+from livekit.agents import RunContext, function_tool, get_job_context
 
 from src.agent.state import Userdata
 from src.agent.tools.guard import tool_guard
@@ -81,6 +81,3 @@ async def end_call(context: RunContext[Userdata]) -> str:
     if job is not None:
         job.shutdown(reason="agent ended call")
     return "Goodbye."
-
-
-SKELETON_TOOLS: list[llm.Tool | llm.Toolset] = [take_message, transfer_to_human, end_call]

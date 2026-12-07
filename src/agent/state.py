@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from src.domain import BusinessConfig, Caller, CallOutcome
+from src.domain import Appointment, BusinessConfig, Caller, CallOutcome
 
 if TYPE_CHECKING:
     from src.agent.deps import AgentDeps
@@ -24,13 +24,14 @@ if TYPE_CHECKING:
 class PendingAction:
     """A proposed write awaiting the caller's explicit yes.
 
-    Placeholder for the skeleton. Phase 2 (scheduling) fills this with a booking
-    proposal plus a read-back sentence; ``confirm_pending_action`` commits it
-    and never re-takes the details as arguments.
+    Carries only the ids needed to commit — ``confirm_pending_action`` never
+    re-takes the booking details as arguments (tools-and-services.md).
     """
 
     kind: str  # 'booking' | 'reschedule' | 'cancellation'
     read_back: str
+    held_appointment_id: int | None = None  # booking / reschedule: the new hold
+    target_appointment_id: int | None = None  # reschedule old / cancellation target
 
 
 @dataclass(slots=True)
@@ -44,6 +45,9 @@ class Userdata:
     caller: Caller | None = None  # set after lookup / verification
     is_verified: bool = False
     pending: PendingAction | None = None  # proposed write awaiting "yes"
+    # Candidate appointments from find_my_appointments / verify_caller. Later
+    # tools take a 1-based index into this list, never a raw id.
+    appointments: list[Appointment] = field(default_factory=list["Appointment"])
     outcome: CallOutcome = CallOutcome.IN_PROGRESS
     turn_count: int = 0
     tool_calls: dict[str, int] = field(default_factory=dict[str, int])

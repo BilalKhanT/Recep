@@ -9,13 +9,13 @@ from __future__ import annotations
 
 from livekit.agents import Agent
 
-from src.agent.tools import SKELETON_TOOLS
+from src.agent.tools import RECEPTIONIST_TOOLS
 from src.domain import BusinessConfig
 
 
 class ReceptionistAgent(Agent):
     def __init__(self, *, instructions: str, business: BusinessConfig) -> None:
-        super().__init__(instructions=instructions, tools=SKELETON_TOOLS)
+        super().__init__(instructions=instructions, tools=RECEPTIONIST_TOOLS)
         self._business = business
 
     async def on_enter(self) -> None:

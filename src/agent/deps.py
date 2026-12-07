@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 from src.config import Settings
 from src.db.engine import Database, get_database
+from src.services.availability import AvailabilityService
+from src.services.booking import BookingService, VerificationService
 from src.services.business import BusinessService
 from src.services.calls import CallService
 from src.services.messages import MessageService
@@ -23,13 +25,20 @@ class AgentDeps:
     business: BusinessService
     calls: CallService
     messages: MessageService
+    availability: AvailabilityService
+    booking: BookingService
+    verification: VerificationService
 
 
 def build_deps(settings: Settings) -> AgentDeps:
     db = get_database(settings.database_url, statement_timeout_s=settings.db_statement_timeout_s)
+    availability = AvailabilityService(db)
     return AgentDeps(
         db=db,
         business=BusinessService(db),
         calls=CallService(db),
         messages=MessageService(db),
+        availability=availability,
+        booking=BookingService(db, availability),
+        verification=VerificationService(db),
     )

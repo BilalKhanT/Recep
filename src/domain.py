@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, time, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 
@@ -63,6 +64,79 @@ class Caller:
     phone_e164: str
     name: str | None = None
     email: str | None = None
+
+
+# --- Scheduling value objects (scheduling.md) ------------------------------
+
+
+class AppointmentStatus(enum.StrEnum):
+    HELD = "held"
+    CONFIRMED = "confirmed"
+    CANCELLED = "cancelled"
+    COMPLETED = "completed"
+    NO_SHOW = "no_show"
+
+
+@dataclass(frozen=True, slots=True)
+class TimeRange:
+    """A half-open UTC interval ``[start, end)``."""
+
+    start: datetime
+    end: datetime
+
+    def overlaps(self, other: TimeRange) -> bool:
+        # Half-open: back-to-back ranges do not overlap (scheduling.md).
+        return self.start < other.end and other.start < self.end
+
+
+@dataclass(frozen=True, slots=True)
+class Service:
+    id: int
+    name: str
+    duration: timedelta
+    buffer_before: timedelta = timedelta()
+    buffer_after: timedelta = timedelta()
+    price: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Staff:
+    id: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class WeeklyHours:
+    """A weekly open-hours rule. ``staff_id`` None means it applies to the whole
+    business. Weekday is 0=Monday (matches the schema)."""
+
+    staff_id: int | None
+    weekday: int
+    start_local: time
+    end_local: time
+
+
+@dataclass(frozen=True, slots=True)
+class Slot:
+    """An offerable appointment start, in UTC. ``start``/``end`` are the actual
+    appointment times (buffers are tracked separately on the service)."""
+
+    start: datetime
+    end: datetime
+    staff_id: int
+    staff_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class Appointment:
+    id: int
+    public_code: str
+    start: datetime  # actual appointment start (UTC), buffers excluded
+    end: datetime
+    status: AppointmentStatus
+    service_name: str
+    staff_name: str
+    caller_id: int
 
 
 @dataclass(frozen=True, slots=True)

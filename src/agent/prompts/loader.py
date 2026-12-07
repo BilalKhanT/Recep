@@ -17,6 +17,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from src.domain import BusinessConfig, Caller, FaqItem
+from src.services.speech import spoken_date as _spoken_date_impl
+from src.services.speech import spoken_time as _spoken_time_impl
 
 _PROMPTS_DIR = Path(__file__).parent
 _PARTIALS_DIR = _PROMPTS_DIR / "partials"
@@ -42,6 +44,7 @@ class PromptContext:
     caller_context: str
     faq_block: str
     voice_rules: str
+    booking_policy: str
     escalation: str
 
 
@@ -92,27 +95,6 @@ def build_caller_context(caller: Caller | None) -> str:
     return f"Returning caller: {caller.name}."
 
 
-def _spoken_date(dt: datetime) -> str:
-    # e.g. "Tuesday the 9th of December". Ordinal built by hand (no deps).
-    day = dt.day
-    suffix = "th" if 11 <= day % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
-    return f"{dt:%A} the {day}{suffix} of {dt:%B}"
-
-
-def _spoken_time(dt: datetime) -> str:
-    # e.g. "3:30 in the afternoon".
-    hour12 = dt.hour % 12 or 12
-    minute = f":{dt.minute:02d}" if dt.minute else ""
-    part = (
-        "in the morning"
-        if dt.hour < 12
-        else "in the afternoon"
-        if dt.hour < 18
-        else "in the evening"
-    )
-    return f"{hour12}{minute} {part}"
-
-
 def context_from_business(
     business: BusinessConfig, *, now: datetime, caller: Caller | None = None
 ) -> PromptContext:
@@ -130,12 +112,13 @@ def context_from_business(
         business_name=business.name,
         business_type=business.business_type,
         business_timezone=business.timezone,
-        today_spoken=_spoken_date(local),
+        today_spoken=_spoken_date_impl(local),
         today_iso=local.date().isoformat(),
-        now_spoken=_spoken_time(local),
+        now_spoken=_spoken_time_impl(local),
         caller_context=build_caller_context(caller),
         faq_block=build_faq_block(business.faq),
         voice_rules=_load_partial("voice_rules"),
+        booking_policy=_load_partial("booking_policy"),
         escalation=_load_partial("escalation"),
     )
 
